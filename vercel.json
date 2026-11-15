@@ -2,7 +2,6 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
   "rewrites": [
-    {"source": "/demo", "destination": "/demo/day-one.html"},
-    {"source": "/skill-tree", "destination": "/skill-tree.html"}
+    {"source": "/demo", "destination": "/demo/day-one.html"}
   ]
 }

@@ -22,6 +22,11 @@ const eslintConfig = defineConfig([
     // ships bundled JavaScript that is not ours to lint.
     ".venv/**",
     "study/**",
+    // A session started from this one gets its own git worktree under
+    // .claude/worktrees/. It is a second checkout of this repository, with
+    // its own builds; linting it reports another copy of every file plus
+    // Next's generated types, and it is not this checkout's code to fix.
+    ".claude/**",
   ]),
 ]);
 

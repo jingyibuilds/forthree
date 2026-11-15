@@ -234,7 +234,7 @@
             "A check can say Success without checking anything: the message is a line its author wrote, not a result.",
             "The last line, <span class=\"mo\">print(\"Success: your setup is ready.\")</span>, always runs: nothing before it checks anything that could stop it. The <span class=\"mo\">Running from</span> line is the useful one: it names the <span class=\"mo\">python3</span> that ran, and it changes when your environment is switched on."
           ],
-          "goal": "Tell what a short program an agent wrote really checks, whatever it prints.",
+          "goal": "Find the line that makes a setup-check script say Success.",
           "target_note": "<span class=\"mo\">import sys</span> gives the program Python’s facts about itself: <span class=\"mo\">sys.version</span> is its version, and <span class=\"mo\">sys.executable</span> is the path of the Python program running the script, not the script itself."
         },
         {
@@ -278,7 +278,7 @@
           },
           "ai_allowed": true,
           "why": "You write a loop over six rows, few enough to check by eye, that keeps a running total. Watch where you set the total to zero: Python accepts more than one place without an error. A1, this block of sessions, ends with an agent’s script whose weekly total jumped 12% for no business reason, and a loop like this is at its centre.",
-          "setup": "Six rows are waiting in a file called <span class=\"mo\">rows.py</span>; each has a name, a team and an amount. You will fetch the file, write a loop over the rows at the bottom of it, count some of them, and keep a running total until it passes 50. The file stays as it is, so you can check every answer by hand.",
+          "setup": "Six rows are waiting in a file called <span class=\"mo\">rows.py</span>; each has a name, a team and an amount. You will fetch the file, write a loop over the rows at the bottom of it, count some of them, and keep a running total until it passes 50. The file stays as it is, so you can check every answer by hand. Your readings loop over a count; these rows are not a count, and the page shows you the difference before the first task.",
           "reading": [
             {
               "title": "MIT 6.100L, Lecture 2: Strings, Input/Output, Branching — the lecture-notes PDF, the branching half",
@@ -295,7 +295,7 @@
             {
               "title": "MIT 6.100L — Finger Exercise, Lecture 3",
               "url": "https://ocw.mit.edu/courses/6-100l-introduction-to-cs-and-programming-using-python-fall-2022/pages/finger-exercises/",
-              "teaches": "the one loop you write before this lab’s own",
+              "teaches": "one loop you write yourself, before this lab’s own: a count, and a line inside it",
               "minutes": 10
             }
           ],
@@ -307,8 +307,8 @@
               "minutes": 25,
               "guess": false,
               "taught_by": [
-                "card",
-                "reading:2"
+                "bridge:s02-the-loop-and-one-row",
+                "card"
               ]
             },
             {
@@ -318,8 +318,8 @@
               "minutes": 30,
               "guess": true,
               "taught_by": [
-                "reading:1",
-                "reading:2"
+                "bridge:s02-the-loop-and-one-row",
+                "reading:1"
               ]
             },
             {
@@ -329,10 +329,13 @@
               "minutes": 35,
               "guess": true,
               "taught_by": [
-                "reading:2",
-                "card"
+                "bridge:s02-the-loop-and-one-row",
+                "reading:2"
               ]
             }
+          ],
+          "bridges": [
+            "s02-the-loop-and-one-row"
           ],
           "reference_card": [
             {
@@ -374,7 +377,7 @@
           ],
           "predict": {
             "type": "choice",
-            "ask": "These six rows come in a fixed order, and the body of the loop runs once for each row. The body is two lines: first <span class=\"mo\">total = 0</span>, then it adds that row’s amount to <span class=\"mo\">total</span>. After the sixth row, what does <span class=\"mo\">print(total)</span> show?",
+            "ask": "The six rows come in the order the file has them, and this runs over all six.<pre>for row in rows:\n    total = 0\n    total = total + row[\"amount\"]\n\nprint(total)</pre>What does the last line print?",
             "options": [
               "The six amounts added together.",
               "The last row’s amount.",
@@ -417,14 +420,14 @@
           "verdicts": {
             "rows-read": {
               "pass": "All six rows went through the loop.",
-              "fail": "Some of the rows never printed. A loop that stops early, or starts at the wrong place, loses rows without saying so."
+              "fail": "Not all six names are in what you pasted."
             },
             "counted-and-crossed": {
               "pass": "The sum over 20 is there, and so is the total at the row where it first passed 50.",
-              "fail": "The sum of the amounts over 20, or the total when it first passed 50, is not here. If nothing ever passes 50, look at where your total is set before you look at anything else.",
+              "fail": "What you pasted does not have both of the numbers this looks for.",
               "missing": {
-                "61": "The total at the row where it first passed 50 is not here. If nothing ever passes 50, look at where your total is set before you look at anything else.",
-                "83": "The sum of the amounts over 20 is not here yet: add up only the rows over 20, and print that sum."
+                "61": "The total at the row where it first passes 50 is not in what you pasted.",
+                "83": "The sum of the amounts over 20 is not in what you pasted."
               }
             }
           },
@@ -610,7 +613,7 @@
             {
               "title": "MIT 6.100L, Lecture 5: Floats and Approximation Methods — the lecture-notes PDF, the floats half",
               "url": "https://ocw.mit.edu/courses/6-100l-introduction-to-cs-and-programming-using-python-fall-2022/resources/mit6_100l_f22_lec05_pdf/",
-              "teaches": "why 0.1 + 0.2 is not 0.3, and what that costs money",
+              "teaches": "why adding 0.1 ten times does not reach 1, and why floats are never compared with ==",
               "minutes": 20
             },
             {

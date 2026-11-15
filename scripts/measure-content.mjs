@@ -141,9 +141,24 @@ for (const [index, claim] of (claims ?? []).entries()) {
   const where = `claim ${index + 1} (${claim.part} ${claim.in})`;
   const part = parts.get(claim.part);
   if (!part) { errors.push(`${where}: no such part`); continue; }
-  const field = fieldOf(part, claim.in);
-  if (field == null) { errors.push(`${where}: no such field`); continue; }
-  const said = plain(field);
+  // `in` names a field path on the part, or `bridge:<id>` for the markup a
+  // bridge carries. A bridge states what a program printed as readily as a
+  // `compare` pane does, and she reads it the same way, so the rule that
+  // every such sentence is measured has to reach it too (L-AUTH-02).
+  const bridgeId = /^bridge:([a-z0-9-]+)$/.exec(String(claim.in ?? ""))?.[1];
+  let said;
+  if (bridgeId) {
+    if (!(part.bridges ?? []).includes(bridgeId)) {
+      errors.push(`${where}: ${claim.part} does not name a bridge ${JSON.stringify(bridgeId)}`); continue;
+    }
+    const bridgeFile = join(root, "content/bridges", `${bridgeId}.html`);
+    if (!existsSync(bridgeFile)) { errors.push(`${where}: no bridge at content/bridges/${bridgeId}.html`); continue; }
+    said = plain(readFileSync(bridgeFile, "utf8"));
+  } else {
+    const field = fieldOf(part, claim.in);
+    if (field == null) { errors.push(`${where}: no such field`); continue; }
+    said = plain(field);
+  }
   let output;
   for (const file of claim.uses ?? []) named.add(file);
   if (claim.from) {

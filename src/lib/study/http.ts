@@ -1,4 +1,4 @@
-import { annotate, assertAssistantAllowed, assertLocalRequest, followup, getAttempt, getBeyondPrediction, getItem, getStudyOverview, mutateAttempt, postResurface } from "./service";
+import { annotate, assertAssistantAllowed, assertLocalRequest, diagnose, followup, getAttempt, getBeyondPrediction, getItem, getStudyOverview, mutateAttempt, postResurface } from "./service";
 import { getReadingLog, getSessionLog, postSessionLog } from "./reading-log";
 import { boardData } from "./board";
 import { StudyError } from "./types";
@@ -44,6 +44,7 @@ export async function dispatch(method: string, pathname: string, body?: unknown)
 async function assistant(body: unknown) {
   const {feature, located, record, question} = await assertAssistantAllowed(body);
   return feature === "annotate" && located && record ? annotate(located, record)
+    : feature === "diagnose" && located && record ? diagnose(located, record)
     : feature === "followup" ? followup(located, question)
     : {text: null, degraded: true, reason: "not_built"};
 }

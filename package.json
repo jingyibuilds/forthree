@@ -15,6 +15,7 @@
     "test:web": "node scripts/test-web.mjs",
     "test:trial": "node scripts/test-web-screens.mjs",
     "test:gate": "node scripts/test-public-gate.mjs",
+    "test:english": "node scripts/test-english.mjs",
     "test:ui": "node scripts/smoke-ui.mjs",
     "measure": "node scripts/measure-content.mjs"
   },

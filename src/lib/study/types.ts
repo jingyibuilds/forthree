@@ -84,6 +84,8 @@ export interface Part {
   before_you_start?: string[];
   reading?: Reading[];
   tasks?: Task[];
+  /** Ids under content/bridges: what this part teaches itself (SOURCE_MAP §8). */
+  bridges?: string[];
   reference_card?: ReferenceRow[];
   reference_card_bans?: string[];
   rules?: string[];
@@ -158,7 +160,9 @@ export interface PublicPart {
   before_you_start?: string[];
   reading?: Reading[];
   goal?: string;
-  tasks?: {name: string; brief: string; guess: boolean; passes_when?: string; uses: string[]}[];
+  tasks?: {name: string; brief: string; passes_when?: string; uses: string[]}[];
+  /** What the session teaches itself: authored markup from content/bridges. */
+  bridges?: {id: string; html: string}[];
   target_note?: string;
   reference_card?: ReferenceRow[];
   rules?: string[];
@@ -213,11 +217,27 @@ export interface AttemptRecord {
   drawn?: string[];
   items?: DrawnItemAnswer[];
   answers?: Record<string, unknown>;
-  task_predictions: {will_pass?: boolean; did_pass?: boolean}[];
+  /** Her guess, per task, before she writes it; it is what unlocks that
+   *  task's `passes_when`. The "Did it work?" self-report that used to sit
+   *  beside it is gone (owner, 2026-11-14: "If I click It didn't work,
+   *  nothing will happen. So why do I have to click that button?"). */
+  task_predictions: {will_pass?: boolean}[];
   receipt_raw?: string;
   checks?: CheckResult[];
+  /** The first answer, and only the first: this is the measurement of whether
+   *  she carried the idea into a setting she had not seen. It is never
+   *  overwritten. */
   variant_result?: {choice: number; pass: boolean; at: string};
+  /** Every answer after the first. She may try again until she gets it right,
+   *  and the explanation comes with the right one; none of these count
+   *  (owner, 2026-11-14: she should be able to try again until the answer is
+   *  right). */
+  variant_tries?: {choice: number; pass: boolean; at: string}[];
   passed_at?: string;
+  /** The one thing the course cannot see for itself: where she left the page.
+   *  Behaviour, not self-assessment — she is not asked whether she understood
+   *  (DESIGN §0, *Its constraint*), only what she did. */
+  went_outside?: {text: string; at: string};
   /** The web trial only (PUBLISH.md §6): the lab was moved past without being
    *  run, because a web page has no terminal and no course Python. Locally
    *  this is never set, and a lab is finished only by a receipt that graded. */

@@ -1,0 +1,64 @@
+<p class="b-lead">
+  Your readings loop over a count. This lab loops over rows. The loop is the
+  same; what one turn hands you is not. These tins are not the lab's rows —
+  they are here so you can see the difference without being shown your own
+  answer.
+</p>
+
+<div class="b-pair">
+  <div class="b-col">
+    <p class="b-h">Over a count</p>
+<pre>for n in range(3):
+    print(n)</pre>
+    <table class="b-tr">
+      <thead><tr><th>turn</th><th>what <code>n</code> holds</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>0</code></td></tr>
+        <tr><td>2</td><td><code>1</code></td></tr>
+        <tr><td>3</td><td><code>2</code></td></tr>
+      </tbody>
+    </table>
+    <p class="b-note"><b>n</b> holds a number.</p>
+  </div>
+
+  <div class="b-col">
+    <p class="b-h">Over rows</p>
+<pre>for tin in tins:
+    print(tin)</pre>
+    <table class="b-tr">
+      <thead><tr><th>turn</th><th>what <code>tin</code> holds</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>{'colour': 'red', 'shelf': 'A', 'litres': 4}</code></td></tr>
+        <tr><td>2</td><td><code>{'colour': 'blue', 'shelf': 'B', 'litres': 1}</code></td></tr>
+        <tr><td>3</td><td><code>{'colour': 'green', 'shelf': 'A', 'litres': 7}</code></td></tr>
+      </tbody>
+    </table>
+    <p class="b-note"><b>tin</b> holds a whole row.</p>
+  </div>
+</div>
+
+<p class="b-lead">
+  One turn of the loop hands you one item, and the loop header is the only
+  line that differs. Nothing else about writing a loop changes.
+</p>
+
+<div class="b-field">
+  <p class="b-h">Reaching into one row</p>
+  <div class="b-row">
+    <span class="b-cell"><b>colour</b><span>'green'</span></span>
+    <span class="b-cell"><b>shelf</b><span>'A'</span></span>
+    <span class="b-cell is-picked"><b>litres</b><span>7</span></span>
+  </div>
+  <p class="b-note">
+    On the third turn, <code>tin</code> is that whole row, and
+    <code>tin["litres"]</code> is one field of it. The square brackets hold a
+    <b>name</b>, not a position: <code>tin["colour"]</code> picks the first
+    box, <code>tin["shelf"]</code> the second.
+  </p>
+</div>
+
+<p class="b-foot">
+  Your rows have their own field names, and the reference card shows the two
+  moves on them. What a list and a dictionary are, and the mistakes they
+  allow, is session 4. For this lab you need only these two moves.
+</p>

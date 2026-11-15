@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 export const PINS = {
   "content/trunk.json": "084ef66f0f3896dc509620bf3c6a00454f4457ab80b46141a15ac2f1d93b0260",
   "content/anatomy.json": "6779126a1f8bf30e450c03bb13d33451bceb8900ef1e0261178edc23c1e7c233",
-  "content/skill-tree.html": "1f2a6a17d96bac4cd2c101a9bab52385a938ed4d72cd0d2e00a10bccb4f13572",
+  "cs-ai-skill-tree.html": "e55adaa400cb52233de6ed9191d043b37efd4df76afc644217492051bb78befe",
 };
 
 // Authored through this session; everything past it is unwritten by design.
@@ -50,7 +50,13 @@ const url = value => {
 export function validateContent(root = process.cwd()) {
   const errors = [];
   const notes = [];
-  const check = (condition, where, message) => { if (!condition) errors.push(`${where}: ${message}`); };
+  // Returns its verdict, because two call sites guard on it:
+  // `if (!check(...)) continue;` in the bridge loop. While this returned
+  // undefined, `!undefined` was always true, so every bridge continued at the
+  // first guard and everything below it — empty, CJK — never ran on any
+  // bridge at all. Nothing else reads the return, so turning it on can only
+  // add errors, never remove one (found from a worktree, 2026-11-15).
+  const check = (condition, where, message) => { if (!condition) errors.push(`${where}: ${message}`); return !!condition; };
   const keys = (value, allowed, where) => {
     check(object(value), where, "must be an object");
     if (object(value)) for (const key of Object.keys(value)) check(allowed.includes(key), where, `unexpected field ${key}`);
@@ -85,6 +91,11 @@ export function validateContent(root = process.cwd()) {
     "this slice authors a1.json only; extend the validator's scope before adding a block file");
 
   const block = load("curriculum/a1.json");
+  // Which bridges a claim measures, so a bridge that states a number can be
+  // held to the same rule as a `compare` pane that carries one (L-AUTH-02).
+  const claimedBridges = new Set(array(load("curriculum/claims/a1.json")?.claims)
+    .map(claim => /^bridge:([a-z0-9-]+)$/.exec(String(claim?.in ?? ""))?.[1])
+    .filter(Boolean));
   if (!object(block)) return {errors, notes};
 
   // ---- two rules about every authored string, checked on the text itself ----
@@ -222,7 +233,7 @@ export function validateContent(root = process.cwd()) {
       const here = part?.id ?? where;
       keys(part, [
         "id", "kind", "shows", "minutes", "ai_allowed", "why", "setup", "needs_environment",
-        "before_you_start", "reading", "tasks", "reference_card", "reference_card_bans", "rules",
+        "before_you_start", "reading", "bridges", "tasks", "reference_card", "reference_card_bans", "rules",
         "predict", "acceptance_checks", "verdicts", "leak_guard", "receipt_commands", "receipt_fields",
         "receipt_prompt", "receipt_hint", "compare", "concepts", "provenance", "goal",
         "bar", "item_kind", "brief", "questions", "looks_for", "target", "target_note",
@@ -230,7 +241,7 @@ export function validateContent(root = process.cwd()) {
       ], here);
       if (!object(part)) continue;
       // Every part says what she can do at its end, first (REBUILD.md, R1).
-      check(text(part.goal) && !/[<>]/.test(part.goal), here, "goal: one plain sentence, what she can do at the end of this part");
+      check(text(part.goal) && !/[<>]/.test(part.goal), here, "goal: one plain sentence, naming this part's own material — true as 'By the end' and as 'what you did' (L-AUTH-17)");
 
       const match = /^s(\d{2})-(lab|teardown|withdraw|interview|exam)-([a-z])$/.exec(part.id ?? "");
       check(!!match, here, "id must be s<NN>-<kind>-<letter>");
@@ -277,10 +288,54 @@ export function validateContent(root = process.cwd()) {
           check(url(reading?.url) && integer(reading?.minutes) && reading.minutes > 0, `${here}.reading`,
             "a reading is a specific place in a source, with positive minutes");
         }
+        // A bridge is what the session teaches itself (SOURCE_MAP §8): named
+        // here, authored as markup under content/bridges, and read before the
+        // tasks. It must exist, say something, and be English like the rest.
+        for (const id of array(part.bridges)) {
+          const file = join(root, "content/bridges", `${id}.html`);
+          if (!check(typeof id === "string" && /^[a-z0-9-]+$/.test(String(id)), here, `bridge id "${id}" is not a slug`)) continue;
+          if (!check(existsSync(file), here, `bridge "${id}" names no file at content/bridges/${id}.html`)) continue;
+          const markup = readFileSync(file, "utf8");
+          check(markup.trim().length > 0, here, `bridge "${id}" is empty`);
+          // A number in a bridge is a quote of what a program printed, and
+          // nothing else could have produced it; say which program, in
+          // curriculum/claims, or it rots the day the kit changes (L-AUTH-02).
+          //
+          // Per bridge, not per digit: it asks whether some claim names this
+          // bridge, never which numbers that claim covers. Deliberately
+          // coarse. A per-digit rule needs exemptions for loop bounds, turn
+          // counters and lengths — session 2's `3` is `range(3)` in shown
+          // source and a turn number in two tables — and a rule that needs a
+          // judgement call per number gets satisfied rather than obeyed.
+          // What it catches is the state this bridge was in on 2026-11-15:
+          // numbers with nothing behind them.
+          if (/[0-9]/.test(markup.replace(/<[^>]+>/g, ""))) {
+            check(claimedBridges.has(id), here,
+              `bridge "${id}" states a number and no claim measures it: add ` +
+              `{"part": "${part.id}", "in": "bridge:${id}", "quotes": [...], "from": "<a program>"} ` +
+              `to curriculum/claims/a1.json (L-AUTH-02)`);
+          }
+          check(!/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/.test(markup), here, `bridge "${id}" has a CJK character`);
+          // A bridge is a surface the card's bans were written for and did not
+          // reach: the first one shipped with task 3's accumulator on the
+          // lab's own data, which `reference_card_bans` exists to forbid and
+          // `CURRICULUM.md` rejected by name ("that is the solution, not the
+          // vocabulary"). Found by a peer session, 2026-11-15; L-AUTH-20.
+          for (const ban of array(part.reference_card_bans)) {
+            check(!new RegExp(String(ban)).test(markup), here,
+              `bridge "${id}" matches this part's reference_card_bans /${ban}/: teach the shape on data that is not the lab's`);
+          }
+          for (const phrase of array(part.leak_guard)) {
+            check(!markup.toLowerCase().includes(String(phrase).toLowerCase()), here,
+              `bridge "${id}" states its own lab's answer: "${phrase}"`);
+          }
+        }
         const tasks = array(part.tasks);
         check(tasks.length >= 2 && tasks.length <= 4, here, "a lab has 2 to 4 tasks, rising");
-        check(tasks.some(task => task?.guess === true), here,
-          "at least one task must ask for a pass/fail guess, or the retrieval loop never fires");
+        // The per-task guess is gone (DECISIONS §6, 2026-11-14): nothing was
+        // ever compared against it, and withholding `passes_when` to buy it
+        // cost more than it bought. The session's own prediction, which is
+        // compared and explained, is still required above.
         for (const task of tasks) {
           keys(task, ["name", "brief", "passes_when", "minutes", "guess", "taught_by"], `${here}.task`);
           // Every task names what teaches it, and every name resolves (R1).
@@ -289,10 +344,11 @@ export function validateContent(root = process.cwd()) {
             const [kind, value] = String(ref).split(":");
             const ok = kind === "reading" ? Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) <= array(part.reading).length
               : kind === "card" ? array(part.reference_card).length > 0
+              : kind === "bridge" ? array(part.bridges).includes(value)
               : kind === "page" ? true
               : kind === "session" ? Number.isInteger(Number(value)) && Number(value) >= 1 && Number(value) < session.session
               : false;
-            check(ok, `${here}.task`, `taught_by "${ref}" resolves to nothing: reading:N, card, page or session:N (an earlier one)`);
+            check(ok, `${here}.task`, `taught_by "${ref}" resolves to nothing: reading:N, bridge:<id> on this part, card, page or session:N (an earlier one)`);
           }
           check(text(task?.name) && text(task?.brief) && text(task?.passes_when), `${here}.task`,
             "name, brief and passes_when are required");

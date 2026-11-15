@@ -287,6 +287,29 @@
       "quotes": [
         "-2147483648"
       ]
+    },
+    {
+      "part": "s02-lab-a",
+      "in": "bridge:s02-the-loop-and-one-row",
+      "code": "for n in range(3):\n    print(n)",
+      "lines": [
+        "0",
+        "1",
+        "2"
+      ]
+    },
+    {
+      "part": "s02-lab-a",
+      "in": "bridge:s02-the-loop-and-one-row",
+      "code": "tins = [\n    {\"colour\": \"red\", \"shelf\": \"A\", \"litres\": 4},\n    {\"colour\": \"blue\", \"shelf\": \"B\", \"litres\": 1},\n    {\"colour\": \"green\", \"shelf\": \"A\", \"litres\": 7},\n]\nfor tin in tins:\n    print(tin)\nprint(tins[2][\"colour\"], tins[2][\"shelf\"], tins[2][\"litres\"])",
+      "quotes": [
+        "{'colour': 'red', 'shelf': 'A', 'litres': 4}",
+        "{'colour': 'blue', 'shelf': 'B', 'litres': 1}",
+        "{'colour': 'green', 'shelf': 'A', 'litres': 7}",
+        "green",
+        "A",
+        "7"
+      ]
     }
   ]
 }

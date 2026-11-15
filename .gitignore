@@ -39,6 +39,10 @@ yarn-error.log*
 .env*
 !/.env.example
 !/legacy/.env.example
+# The scrub gate's own fixtures: the clean one must carry every file a release
+# is required to have, or the gate's test fails on every checkout but the one
+# it was written in (reported from a worktree, 2026-11-15).
+!/scripts/fixtures/*/.env.example
 
 # vercel
 .vercel

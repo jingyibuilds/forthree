@@ -198,6 +198,7 @@ function usesOf(part: Part, refs: string[] = []): string[] {
   return refs.map(ref => {
     const [kind, value] = ref.split(":");
     if (kind === "reading") return part.reading?.[Number(value) - 1]?.title ?? ref;
+    if (kind === "bridge") return "what this page shows above";
     if (kind === "card") return "the reference card on this page";
     if (kind === "page") return "this page";
     if (kind === "session") return `session ${value}`;
@@ -223,7 +224,7 @@ export async function publicPart(located: Located, record: AttemptRecord | null,
     before_you_start: part.before_you_start,
     reading: part.reading,
     goal: part.goal,
-    tasks: part.tasks?.map(task => ({name: task.name, brief: task.brief, guess: task.guess === true, uses: usesOf(part, task.taught_by)})),
+    tasks: part.tasks?.map(task => ({name: task.name, brief: task.brief, uses: usesOf(part, task.taught_by)})),
     rules: part.rules,
     reference_card: [],
     receipt_prompt: part.receipt_prompt,
@@ -297,6 +298,26 @@ function revealOf(part: Part, record: AttemptRecord): PublicPart["reveal"] {
   };
 }
 
+/** What the session teaches itself, before she writes anything.
+ *
+ * A session used to be a pile of external links and then a set of exercises:
+ * the session itself taught nothing (owner, 2026-11-14). A bridge is
+ * the connective piece the readings skip and the tasks need, authored here and
+ * read in a minute: `docs/SOURCE_MAP.md` §8 bucket 3 says which ones exist and
+ * what each must carry. Markup, not JSON, because these are diagrams.
+ *
+ * It is served at the `attempt` step and no earlier: a bridge may hold the
+ * shape a task needs, and the guess comes first (L-AUTH-01).
+ */
+async function bridgesOf(part: Part) {
+  const ids = part.bridges ?? [];
+  const read = await Promise.all(ids.map(async id => {
+    const file = path.join(root(), "content/bridges", `${id}.html`);
+    return {id, html: await fs.readFile(file, "utf8").catch(() => "")};
+  }));
+  return read.filter(one => one.html.trim().length > 0);
+}
+
 /** The gated half: explanation, measured truth, checks, card, labels, gloss. */
 export async function gatedPart(located: Located, record: AttemptRecord, hasResurface = false): Promise<PublicPart> {
   const {part} = located;
@@ -304,13 +325,17 @@ export async function gatedPart(located: Located, record: AttemptRecord, hasResu
   const safe = await publicPart(located, record, hasResurface);
   const tasks = part.tasks?.map((task, index) => ({
     ...safe.tasks![index],
-    ...(task.guess !== true || record.task_predictions[index]?.will_pass !== undefined ? {passes_when: task.passes_when} : {}),
+    // Withheld until she guessed, until 2026-11-14. Hiding what counts as
+    // done, to buy a guess nothing was ever compared against, cost her more
+    // than the guess was worth (DECISIONS §6).
+    passes_when: task.passes_when,
   }));
   const open: PublicPart = {
     ...safe,
     tasks,
     reference_card: part.reference_card ?? [],
     receipt_hint: part.receipt_hint,
+    bridges: await bridgesOf(part),
     // A second gate on the measured truth. `compare` carries the literals a
     // lab's own acceptance checks need — session 1's `mine` pane is a complete
     // passing receipt — and §9 already forbids that in `receipt_hint`. The

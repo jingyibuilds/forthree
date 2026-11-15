@@ -20,6 +20,7 @@ import {createServer} from "node:net";
 import os from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {writeFile} from "node:fs/promises";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
@@ -165,32 +166,6 @@ async function everyScreen(label) {
   return facts;
 }
 
-/** Ask floats: inside the viewport, and on top of nothing she needs to press. */
-async function askFloats(label) {
-  for (const height of [760, 860, 980]) {
-    await view(1280, height);
-    await sleep(120);
-    const facts = await js(`${PAGE}
-      scrollTo(0, 0);
-      const pill = document.querySelector('.fab'), why = document.querySelector('.askwhy');
-      if (!pill) return {missing: true};
-      const over = [pill, why].filter(Boolean).map(rect);
-      const pressed = all('.study-body .go, .study-body button:not(.fab)').filter(el => !el.disabled);
-      return {
-        inside: rect(pill).b <= innerHeight && rect(pill).t >= 0,
-        whyWidth: why ? Math.round(rect(why).w) : null,
-        covered: pressed.filter(el => over.some(o => hits(rect(el), o))).map(el => el.innerText.trim().slice(0, 30)),
-      };`);
-    // Called only where Ask belongs: its absence is a failure, not a pass.
-    check("L-UI-05", `${label} @${height}: Ask is on the screen`, !facts.missing);
-    if (facts.missing) continue;
-    check("L-UI-05", `${label} @${height}: Ask is inside the viewport`, facts.inside);
-    check("L-UI-05", `${label} @${height}: Ask sits on no button`, facts.covered.length === 0, facts.covered.join(" | "));
-    if (facts.whyWidth !== null) check("L-UI-05", `${label} @${height}: the reason card is 220px wide`, facts.whyWidth === 220, `${facts.whyWidth}px`);
-  }
-  await view(1280, 900);
-}
-
 try {
   await view(1280, 900);
 
@@ -198,7 +173,6 @@ try {
   await open("/");
   const first = await everyScreen("Today, first run");
   check("L-UI-03", "Today, first run: the one action is Begin", first.filled.join() === "Begin", first.filled.join(" | "));
-  await askFloats("Today, first run");
 
   // ---- the map ----
   await open("/curriculum");
@@ -215,9 +189,6 @@ try {
   check("L-UI-03", "the map: exactly one 'you are here'", map.here === 1, String(map.here));
   check("L-ORDER-05", "the map: every written session's title is a link", map.written.length > 0 && map.written.every(Boolean), JSON.stringify(map.rows));
   check("L-UI-04", "the map: an unwritten row is not a link", map.unwritten === 0);
-  await js(`scrollTo(0, document.documentElement.scrollHeight); await new Promise(r => setTimeout(r, 150));`);
-  check("L-UI-05", "the map: Ask follows the viewport to the foot of a long page",
-    await js(`const b = document.querySelector('.fab').getBoundingClientRect(); return b.bottom <= innerHeight && b.top >= 0;`));
 
   // ---- a session ahead: there to read, not to start ----
   await open("/sessions/3");
@@ -233,28 +204,16 @@ try {
   // ---- the lab, before and after the guess is locked ----
   await open("/session/s01-lab-a");
   await everyScreen("the lab, guess open");
-  check("L-ASK-02", "the lab, guess open: Ask is off, with its reason",
-    await js(`return document.querySelector('.fab')?.disabled === true && !!document.querySelector('.askwhy')?.innerText.trim();`));
   await post("s01-lab-a", "seal", {choice: 0, why: "A new folder might find a newer tool."});
   await open("/session/s01-lab-a");
   const locked = await everyScreen("the lab, guess locked");
-  check("L-ASK-01", "the lab, guess locked: Ask is on, on step 1",
-    await js(`const pill = document.querySelector('.fab'); return !!pill && !pill.disabled;`));
-  await js(`document.querySelector('.fab').click(); await new Promise(r => setTimeout(r, 250));`);
-  const panel = await js(`${PAGE}
-    const el = document.querySelector('.askpanel');
-    return el ? {w: Math.round(rect(el).w), inside: rect(el).t >= 0 && rect(el).b <= innerHeight, text: el.innerText, column: Math.round(rect(document.querySelector('.study-body')).w)} : null;`);
-  check("L-UI-09", "the open Ask panel is 330px wide and inside the viewport", panel?.w === 330 && panel?.inside, JSON.stringify(panel && {w: panel.w, inside: panel.inside}));
-  check("L-ASK-03", "the open Ask panel says what it is for, before she types", !!panel?.text.includes("It explains; it will not write the answer for you"));
-  check("L-AUTH-09", "the open Ask panel lists the words this part uses", !!panel?.text.includes("Words this part uses"));
-  check("L-UI-05", "the content column is the same width with Ask off, on and open",
-    first.column === locked.column && locked.column === panel?.column, `${first.column} / ${locked.column} / ${panel?.column}`);
+  check("L-UI-05", "the content column keeps its width from the first screen to a locked guess",
+    first.column === locked.column, `${first.column} / ${locked.column}`);
 
   // ---- coming back to Today with a part in progress ----
   await open("/");
   const resumed = await everyScreen("Today, lab in progress");
   check("L-UI-03", "Today, lab in progress: the one action is Pick it up", resumed.filled.join() === "Pick it up", resumed.filled.join(" | "));
-  await askFloats("Today, lab in progress");
 
   // ---- a finished part is read-only, and reading it writes nothing ----
   await post("s01-lab-a", "step", {step: "attempt"});
@@ -264,7 +223,6 @@ try {
   check("L-UI-12", "the lab step: its readings are listed, with no ticks",
     await js(`const card = [...document.querySelectorAll('.refcard')].find(el => el.textContent.includes('Read this first'));
       return !!card && !card.querySelector('input[type=checkbox]') && !document.querySelector('.read-tick, .session-note');`));
-  await post("s01-lab-a", "task/0", {did_pass: true});
   // A real run of the three tasks, from curriculum/receipts (Python 3.15, zsh prompt).
   const s01Run = JSON.parse(readFileSync(join(root, "curriculum/receipts/s01-lab-a.json"), "utf8")).receipts.find(entry => entry.name.includes("3.15")).raw;
   await post("s01-lab-a", "receipt", {raw: s01Run});
@@ -400,7 +358,80 @@ try {
 
 // The number of checks is part of the result: a scenario that silently stops
 // running would otherwise read as a pass. Raise this when checks are added.
-const EXPECTED_AT_LEAST = 168;
+
+  // ---- the session itself closes (owner, 2026-11-14) ----
+  // The last part of a session used to end exactly like the first. Drive
+  // session 1's last part to its done screen and look for the wrap.
+  const closed = [];
+  for (const step of ["resurface", "done"]) closed.push(`${step}:${(await post("s01-withdraw-a", "step", {step})).status}`);
+  check("L-GATE-04", "(setup) session 1's last part was finished through the routes",
+    closed.some(entry => entry === "done:200"), closed.join(" "));
+  await open("/session/s01-withdraw-a");
+  const wrap = await js(`return {
+    title: document.querySelector('.study-body h1')?.innerText ?? '',
+    panel: document.querySelector('.panel.wrap')?.innerText ?? '',
+    rows: document.querySelectorAll('.panel.wrap .refrow').length,
+  };`);
+  check("L-UI-15", "the last part of a session says the session is done", /Session 1 is done/.test(wrap.title), wrap.title);
+  check("L-UI-15", "the wrap lists what every part of the session did", wrap.rows === 3, `${wrap.rows} rows`);
+  check("L-UI-15", "the wrap says what comes next", /session 2/i.test(wrap.panel) || /not written yet/.test(wrap.panel), wrap.panel.slice(-90));
+
+  // ---- the session teaches something of its own (SOURCE_MAP §8) ----
+  // Session 2's bridge: the piece its readings skip and its tasks need. It is
+  // served at `attempt` and no earlier, because the guess comes first.
+  // Session 2 offers its no-help check before its lab, so the lab is reached
+  // through it, with the same three-answer routine as session 1's.
+  await open("/session/s02-withdraw-a");
+  await js(`const wait = ms => new Promise(r => setTimeout(r, ms));
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    for (let k = 0; k < 6; k += 1) {
+      const box = document.querySelector(".study-body textarea");
+      if (!box) break;
+      setter.call(box, "my answer " + k); box.dispatchEvent(new Event("input", {bubbles: true}));
+      await wait(150);
+      [...document.querySelectorAll(".study-body button.go")].find(b => /Lock in my answer/.test(b.innerText))?.click();
+      await wait(900);
+    }
+    return true;`);
+  for (const step of ["resurface", "done"]) await post("s02-withdraw-a", "step", {step});
+  await open("/session/s02-lab-a");
+  const sealedTwo = await post("s02-lab-a", "seal", {choice: 0, why: "adding up is what a total is for"});
+  const steppedTwo = await post("s02-lab-a", "step", {step: "attempt"});
+  check("L-GATE-04", "(setup) session 2's lab reached its tasks", sealedTwo.status === 200 && steppedTwo.status === 200,
+    `seal ${sealedTwo.status} ${JSON.stringify(sealedTwo.data).slice(0, 80)} / step ${steppedTwo.status} ${JSON.stringify(steppedTwo.data).slice(0, 80)}`);
+  await open("/session/s02-lab-a");
+  const bridge = await js(`${PAGE}
+    const card = document.querySelector('.study-body .bridge');
+    if (!card) return {missing: true};
+    const tasks = document.querySelector('.study-body .lad');
+    return {
+      text: card.innerText,
+      tables: card.querySelectorAll('.b-tr').length,
+      beforeTasks: !!tasks && !!(card.compareDocumentPosition(tasks) & Node.DOCUMENT_POSITION_FOLLOWING),
+      wide: Math.round(rect(card).w),
+      column: Math.round(rect(document.querySelector('.study-body')).w),
+    };`);
+  // Asserted as the shape, not the lab's own spelling: the bridge teaches
+  // `for <item> in <collection>` and a string-key subscript. That it does so
+  // on data which is not the lab's is the validator's job — it runs the
+  // part's `reference_card_bans` over the file, which is the right place for
+  // it; restating it here matched the prose that names what it bridges to.
+  const taughtShape = /for\s+\w+\s+in\s+\w+\s*:/.test(bridge.text ?? "") && /\[["']\w+["']\]/.test(bridge.text ?? "");
+  check("L-AUTH-20", "session 2 teaches the loop over a collection itself", !bridge.missing && taughtShape, JSON.stringify(bridge).slice(0, 120));
+  check("L-AUTH-20", "the bridge shows both loops, turn by turn", bridge.tables === 2, `${bridge.tables} tables`);
+  check("L-AUTH-20", "the bridge is read before the tasks, not after", bridge.beforeTasks === true);
+  check("L-UI-07", "the bridge stays inside the column", bridge.wide <= bridge.column, `${bridge.wide} in ${bridge.column}`);
+  // SMOKE_SHOT is for a human looking at the bridge, not for the run.
+  if (process.env.SMOKE_SHOT) {
+    await js(`document.querySelector('.bridge').scrollIntoView({block: 'start'}); await new Promise(r => setTimeout(r, 200));`);
+    const top = await send("Page.captureScreenshot", {format: "png"});
+    await writeFile(process.env.SMOKE_SHOT, Buffer.from(top.data, "base64"));
+    await js(`scrollBy(0, 760); await new Promise(r => setTimeout(r, 200));`);
+    const rest = await send("Page.captureScreenshot", {format: "png"});
+    await writeFile(process.env.SMOKE_SHOT.replace(/\.png$/, "-2.png"), Buffer.from(rest.data, "base64"));
+  }
+
+const EXPECTED_AT_LEAST = 144;
 if (results.length < EXPECTED_AT_LEAST) check("smoke", `at least ${EXPECTED_AT_LEAST} checks ran`, false, `${results.length} ran`);
 const failed = results.filter(result => !result.pass);
 for (const result of failed) console.error(`FAIL  ${result.lesson}  ${result.name}${result.detail ? `  [${result.detail}]` : ""}`);

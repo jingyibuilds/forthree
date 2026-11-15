@@ -15,7 +15,7 @@ const RAIL = [
 ] as const;
 
 export default function Shell({
-  active, block, blockName, session, total = 21, children, bubble, busy = false,
+  active, block, blockName, session, total = 21, children, busy = false,
 }: {
   active: "/" | "/curriculum" | "/board" | "/reading-log";
   block?: string;
@@ -23,7 +23,6 @@ export default function Shell({
   session?: number;
   total?: number;
   children: ReactNode;
-  bubble?: ReactNode;
   busy?: boolean;
 }) {
   return (
@@ -62,7 +61,6 @@ export default function Shell({
           <main className="study-body" aria-busy={busy}>
             {children}
           </main>
-          {bubble}
         </div>
       </div>
     </div>

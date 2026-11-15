@@ -9,6 +9,12 @@ and judge what it hands back.
 It runs **on your own machine**, for one learner. No account, no login, no
 cloud service. Your progress is files on your disk.
 
+**Start here:**
+
+- **[The CS and AI skill tree](https://jingyibuilds.github.io/forthree/cs-ai-skill-tree.html)** — the research this course is built on: ten blocks of computer science and engineering practice, what each one is for, what you can leave out, and where every claim came from. Click through the map; it answers "where do I already overlap, and where am I not in this world at all".
+- **[Try the course in a browser](https://forthree.vercel.app)** — sessions 1–3, no account, nothing to install.
+- **[What we mean by "learning"](docs/background/learning-one-pager.en.md)** — one page on why it is built this way.
+
 **Built so far: sessions 1–3 of 21** (block A1, "Code & debugging"):
 
 1. Get code to run at all
@@ -35,18 +41,23 @@ To do the course properly, install it below.
 
 ## Background
 
-Why the course is shaped this way, and what it covers. The skill tree and the
-demo can be opened in a browser without installing anything:
-[skill tree](https://jingyibuilds.github.io/forthree/content/skill-tree.html) ·
-[demo](https://jingyibuilds.github.io/forthree/demo/day-one.html).
-The web pages are previews only: the course app itself runs just on your own
-computer, as described below.
+Why the course is shaped this way, and what it covers. These open in a browser
+without installing anything:
+**[the skill tree](https://jingyibuilds.github.io/forthree/cs-ai-skill-tree.html)** ·
+[the demo](https://jingyibuilds.github.io/forthree/demo/day-one.html).
+They are reading, not the course: the app itself runs on your own computer, as
+described below.
 
 - **What we mean by "learning"** — one page, [Chinese original](docs/background/learning-one-pager.zh.md)
   and an [English translation](docs/background/learning-one-pager.en.md).
-- **The CS + AI skill tree** — [content/skill-tree.html](content/skill-tree.html),
-  open it in a browser (it needs an internet connection for its web fonts).
-  The same tree drives the course map: [content/trunk.json](content/trunk.json).
+- **The CS and AI skill tree** —
+  [open it](https://jingyibuilds.github.io/forthree/cs-ai-skill-tree.html)
+  (source: [cs-ai-skill-tree.html](cs-ai-skill-tree.html)). Ten blocks, built
+  from 5,088 job postings at 218 companies, the required courses of 16 degree
+  programmes in 10 countries, course syllabi and two practitioner surveys.
+  Pick the background you have and the map marks what you already overlap
+  with and what you do not. Each block names its own sources. The same map
+  drives this course: [content/trunk.json](content/trunk.json).
 - **An earlier demo of week 1, session 1** — [demo/day-one.html](demo/day-one.html),
   a single static page. It predates the app, so it differs in places and
   contains some Chinese.

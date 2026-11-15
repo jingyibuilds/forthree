@@ -106,8 +106,6 @@ console.log("  ok  a refused call hands the record back untouched");
 // The lab escape: a web page has no terminal, so a visitor can move past the
 // lab, and the record keeps that it was not run.
 let record = sealed.record;
-const task = await ask(`/api/part/${part}/attempt/1/task/0`, {method: "POST", body: {did_pass: true}, record});
-record = task.record;
 const toAttempt = await ask(`/api/part/${part}/attempt/1/step`, {method: "POST", body: {step: "attempt"}, record});
 record = toAttempt.record;
 const blocked = await ask(`/api/part/${part}/attempt/1/step`, {method: "POST", body: {step: "compare"}, record, status: 409});

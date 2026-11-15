@@ -10,7 +10,7 @@ import { appendJsonl, readJson, readJsonl, transaction, writeJson } from "./stor
 import { evaluateWires } from "./wires";
 import { AttemptRecord, BarKey, CameBack, Part, Plan, RecallFile, Step, StudyError } from "./types";
 // The teacher is reached through the engine, like everything the routes use.
-export { annotate, followup } from "./teacher";
+export { annotate, diagnose, followup } from "./teacher";
 
 const defaultPlan = (): Plan => ({version: 1, current_session: 1, current_attempt: {}, next_checkpoint: 9, pull_checkpoint_forward: false});
 const recordPath = (id: string, n: number) => `sessions/${id}-${n}.json`;
@@ -57,6 +57,11 @@ async function existingAttempt(id: string, n: number) {
 }
 
 /** §17.5's step is skipped, not shown empty, when the pools yield nothing. */
+/** Has she reached the right answer on the one-more question, first try or later? */
+function variantSolved(record: AttemptRecord) {
+  return record.variant_result?.pass === true || (record.variant_tries ?? []).some(try_ => try_.pass);
+}
+
 async function resurfaceFor(located: Located, record?: AttemptRecord | null) {
   if (located.part.kind === "interview") return [];
   const plan = await planState();
@@ -568,6 +573,8 @@ export async function getBeyondPrediction(id: string, n: number) {
       items: answers,
       variant: variant ? {ask: variant.ask, options: variant.options} : null,
       variant_result: record.variant_result ?? null,
+      variant_tries: record.variant_tries ?? [],
+      variant_explain: variant && variantSolved(record) ? variant.explain : null,
     };
   });
 }
@@ -613,10 +620,23 @@ async function summaryFor(located: Located) {
     const record = attempts ? await readAttempt(sibling.id, attempts) : null;
     if (!record?.finished_at) { nextPart = {id: sibling.id, title: partTitle(sibling)}; break; }
   }
+  // A session with no part left is a session that is over, and until now
+  // nothing said so: she finished the last part of session 2 and the screen
+  // still only said "this part is done" (owner, 2026-11-14: the session had
+  // no proper wrap-up). The goals are the ones every step already showed her.
+  const laterSession = nextPart ? null
+    : block.sessions.find(candidate => candidate.session === located.session.session + 1) ?? null;
+  const sessionDone = nextPart ? null : {
+    session: located.session.session,
+    title: located.session.title,
+    goals: located.session.parts.map(sibling => ({part: partTitle(sibling), goal: sibling.goal ?? ""})),
+    next_session: laterSession ? {session: laterSession.session, title: laterSession.title} : null,
+  };
   return {
     moved,
     board_damaged: damaged,
     next_part: nextPart,
+    session_done: sessionDone,
     next_gate: Number.isFinite(nextGate) ? nextGate : null,
     board: (["A1", "A2", "A3", "A4"] as string[]).map(id => {
       const bars = blocks.find(candidate => candidate.block === id)?.bars ?? BARS[id];
@@ -766,7 +786,6 @@ export async function mutateAttempt(id: string, n: number, action: string[], inp
       requireEditable(record);
       if (record.max_step < list.indexOf("attempt")) throw new StudyError(409, "step_not_reached");
       if (typeof body.raw !== "string" || !body.raw.trim() || body.raw.length > 100000) throw new StudyError(422, "invalid_body");
-      if (!record.task_predictions.some(task => task.did_pass !== undefined)) throw new StudyError(409, "task_not_marked");
       const checks = gradeAll(part, {stdout: body.raw});
       if (!checks.length) throw new StudyError(422, "unsupported_check");
       record.receipt_raw = body.raw;
@@ -796,26 +815,6 @@ export async function mutateAttempt(id: string, n: number, action: string[], inp
       // uneditable, so asking it a second time is a no-op, not a refusal.
       record.lab_skipped_at ??= timestamp;
 
-    } else if (action.length === 2 && action[0] === "task" && /^\d+$/.test(action[1])) {
-      keysOnly(body, ["will_pass", "did_pass"]);
-      if (!isSealed(part, record)) throw new StudyError(409, "not_sealed");
-      requireEditable(record);
-      const index = Number(action[1]);
-      const task = part.tasks?.[index];
-      if (!task) throw new StudyError(404, "not_found");
-      if (!Object.keys(body).length || Object.values(body).some(value => typeof value !== "boolean")) throw new StudyError(422, "invalid_body");
-      const stored = record.task_predictions[index];
-      if (body.will_pass !== undefined) {
-        if (task.guess !== true) throw new StudyError(422, "invalid_body");
-        if (stored.will_pass !== undefined) throw new StudyError(409, "already_predicted");
-        stored.will_pass = body.will_pass as boolean;
-      }
-      if (body.did_pass !== undefined) {
-        if (task.guess === true && stored.will_pass === undefined) throw new StudyError(409, "task_not_predicted");
-        stored.did_pass = body.did_pass as boolean;
-      }
-      await writeJson(recordPath(id, n), record);
-      return {record, passes_when: task.passes_when, task_prediction: stored};
 
     } else if (target === "answers") {
       if (part.kind === "teardown") {
@@ -842,9 +841,35 @@ export async function mutateAttempt(id: string, n: number, action: string[], inp
       const variant = variantFor(await loadSealed(located.block), id);
       if (!variant) throw new StudyError(404, "not_found");
       if (!Number.isInteger(body.choice) || (body.choice as number) < 0 || (body.choice as number) >= variant.options.length) throw new StudyError(422, "invalid_body");
-      if (record.variant_result) throw new StudyError(409, "already_sealed");
-      record.variant_result = {choice: body.choice as number, pass: body.choice === variant.correct, at: timestamp};
-      extra = {pass: record.variant_result.pass};
+      const pass = body.choice === variant.correct;
+      const answer = {choice: body.choice as number, pass, at: timestamp};
+      // The first answer is the measurement and is never overwritten; the rest
+      // are practice, kept so the record shows what it took.
+      if (record.variant_result) (record.variant_tries ??= []).push(answer);
+      else record.variant_result = answer;
+      // Only a right answer earns the explanation: handing it over after a
+      // wrong one would retire the retry she just asked for.
+      extra = pass ? {pass, explain: variant.explain} : {pass};
+
+    } else if (target === "outside") {
+      // DESIGN §0: teaching can act only on what it can observe, and this is
+      // the one observation the product cannot make for itself. It asks about
+      // behaviour, never about understanding, so answering it needs none of
+      // the subject (owner, 2026-11-15, on why she cannot be the gate: she is
+      // not a party that can be trusted to judge this; her words are in
+      // DECISIONS, which does not ship).
+      keysOnly(body, ["text"]);
+      if (typeof body.text !== "string") throw new StudyError(422, "invalid_body");
+      if (part.kind !== "lab") throw new StudyError(404, "not_found");
+      // A finished part is a record, not a form (L-REC-03); the screen hides
+      // the box, and this is the door it would otherwise leave open.
+      requireEditable(record);
+      if (record.max_step < list.indexOf("compare")) throw new StudyError(409, "step_not_reached");
+      const said = body.text.trim().slice(0, 2000);
+      if (said) record.went_outside = {text: said, at: timestamp};
+      else delete record.went_outside;
+      await writeJson(recordPath(id, n), record);
+      return {record, went_outside: record.went_outside ?? null};
 
     } else if (target === "step") {
       keysOnly(body, ["step"]);
@@ -1042,7 +1067,7 @@ export function assertLocalRequest(request: Request, mutation = true) {
 
 // §8's two route-level locks, and they are server-side. The window is derived
 // from state the client cannot choose.
-const FEATURES = ["annotate", "followup", "extra_variant", "devils_advocate", "interview"];
+const FEATURES = ["annotate", "diagnose", "followup", "extra_variant", "devils_advocate", "interview"];
 
 type AssistantState = {open: boolean; reason: string; session?: number};
 
@@ -1076,6 +1101,12 @@ async function assistantRule(plan: Plan, located: Located | null, record: Attemp
     if (record.step === "resurface") return {open: false, reason: "resurface"};
   }
   if (feature === "annotate" && !record.passed_at) return {open: false, reason: "receipt_not_accepted"};
+  // `diagnose` is the opposite of `annotate`: it speaks only where the gate
+  // has just refused her paste, which is the one moment the page had nothing
+  // but a verdict written months earlier (DECISIONS §4).
+  if (feature === "diagnose" && (record.passed_at || !(record.checks ?? []).some(check => !check.pass))) {
+    return {open: false, reason: "ai_not_allowed"};
+  }
   return {open: true, reason: ""};
 }
 

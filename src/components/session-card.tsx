@@ -1,11 +1,9 @@
 import Link from "next/link";
-import AskBubble from "@/components/ask-bubble";
-import { askReason } from "@/components/ask-reason";
 import Shell from "@/components/shell";
 import { Icon } from "@/components/icons";
 import { Html } from "@/components/html";
 import { redirect } from "next/navigation";
-import { assistantState, getToday } from "@/lib/study/service";
+import { getToday } from "@/lib/study/service";
 import { StudyError } from "@/lib/study/types";
 import { WEB } from "@/lib/mode";
 import ReadingList from "@/components/reading-list";
@@ -40,9 +38,8 @@ export default async function SessionCard({viewing}: {viewing?: number}) {
     // The same rule as every other screen: a no-help check left open in a
     // session she went back to quiets Ask here too.
     // Same as the map: no record on the web trial, so nothing to read here.
-    const ask = WEB ? {open: true, reason: ""} : await assistantState().catch(() => ({open: true, reason: ""}));
     return (
-      <Shell active="/" bubble={<AskBubble mode={ask.open ? "live" : "disabled"} reason={askReason(ask)} />}>
+      <Shell active="/">
         <h1>{today.completed ? "All twenty-one are done." : `Session ${today.plan.current_session} is not written yet.`}</h1>
         <p className="sub">
           {today.completed
@@ -102,14 +99,6 @@ export default async function SessionCard({viewing}: {viewing?: number}) {
       block={session.block}
       blockName={session.block_name}
       session={session.session}
-      bubble={
-        <AskBubble
-          mode={main.ai_allowed === false ? "hidden" : today.assistant?.open ? "live" : "disabled"}
-          reason={askReason(today.assistant ?? {reason: "not_sealed"})}
-          part={main.id}
-          attempt={today.main_attempt}
-        />
-      }
     >
       {elsewhere && view && (
         <p className="viewing">

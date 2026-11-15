@@ -1,6 +1,4 @@
 import Link from "next/link";
-import AskBubble from "@/components/ask-bubble";
-import { checkOpenReason } from "@/components/ask-reason";
 import RecordError from "@/components/record-error";
 import Shell from "@/components/shell";
 import { Icon } from "@/components/icons";
@@ -11,7 +9,6 @@ import { getStudyOverview } from "@/lib/study/service";
 import { withEmptyRecord } from "@/lib/study/web";
 import { WEB } from "@/lib/mode";
 import { BarKey, StudyError } from "@/lib/study/types";
-import { assistantState } from "@/lib/study/service";
 
 export const dynamic = "force-dynamic";
 
@@ -35,8 +32,6 @@ export default async function Curriculum() {
   const [trunk, blocks, {board, damaged}, overview] = loaded;
   // Outside the wrapper above, so on the web trial there is no record for it
   // to read: it threw on every render and the catch hid it.
-  const ask = WEB ? {reason: "", session: undefined} : await assistantState().catch(() => ({reason: "", session: undefined}));
-  const quiet = ask.reason === "check_open";
   // Past the last authored session `overview.session` is null, and falling
   // back to 1 pinned "you are here" to a finished session and marked nothing
   // done — the map contradicting Today off the same record.
@@ -52,7 +47,7 @@ export default async function Curriculum() {
   const untaught = trunk.filter(block => !TAUGHT[block.id]);
 
   return (
-    <Shell active="/curriculum" bubble={<AskBubble mode={quiet ? "disabled" : "live"} reason={checkOpenReason(ask.session)} />}>
+    <Shell active="/curriculum">
       {damaged && (
         <div className="wire" role="status">
           <b>Warning</b>

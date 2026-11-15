@@ -129,17 +129,11 @@ assert.equal(venvProbe.stdout, path.join(unusualRoot, ".venv/bin/python3") + "|-
 const packagesProbe = spawnSync("bash", ["-c", "set -- " + commands.packages_command + '; printf "%s" "$6"'], {encoding: "utf8"});
 assert.equal(packagesProbe.stdout, path.join(unusualRoot, "requirements-course.txt"));
 assert.equal(gated.predict.correct, undefined);
-assert.equal(gated.tasks[2].passes_when, undefined);
+// `passes_when` is no longer withheld behind a guess (DECISIONS §6).
+assert(gated.tasks[2].passes_when, "what counts as done is on the page from the start");
 await mutate("step", {step: "attempt"});
 await service.assertAssistantAllowed({part: id, feature: "followup"});
 await fails(() => mutate("step", {step: "compare"}), "receipt_not_accepted");
-await fails(() => mutate("receipt", {raw}), "task_not_marked");
-await fails(() => mutate("task/2", {did_pass: true}), "task_not_predicted");
-const predicted = await mutate("task/2", {will_pass: false});
-assert(predicted.passes_when);
-await fails(() => mutate("task/2", {will_pass: true}), "already_predicted");
-await mutate("task/2", {did_pass: true});
-await mutate("task/0", {did_pass: false});
 await mutate("receipt", {raw: gated.receipt_hint});
 assert.equal((await service.getAttempt(id, 1)).record.step, "attempt");
 assert.equal((await service.getAttempt(id, 1)).record.checks[0].pass, false);
@@ -154,7 +148,6 @@ assert.equal(explained.compare.mine, undefined);
 assert.equal(explained.reveal.answer, explained.predict.options[1]);
 const receiptBefore = await readFile(path.join(root, `receipts/${id}-1.json`), "utf8");
 await fails(() => mutate("receipt", {raw}), "already_passed");
-await fails(() => mutate("task/0", {did_pass: true}), "already_passed");
 assert.equal(await readFile(path.join(root, `receipts/${id}-1.json`), "utf8"), receiptBefore);
 await mutate("step", {step: "compare"});
 // No step asks her why she missed (REBUILD.md, R2): the label route is gone.
@@ -330,8 +323,6 @@ assert.equal(twoGated.variant.correct, undefined, "the variant's key stays on th
 assert.equal(twoGated.part.reveal, undefined, "her guess is explained with her run, not before it");
 assert.equal(twoGated.part.predict.because, undefined);
 await service.mutateAttempt(labTwo, 1, ["step"], {step: "attempt"});
-await service.mutateAttempt(labTwo, 1, ["task", "1", "will_pass"] && ["task", "1"], {will_pass: true});
-await service.mutateAttempt(labTwo, 1, ["task", "1"], {did_pass: true});
 const twoRejected = await service.mutateAttempt(labTwo, 1, ["receipt"], {raw: twoGated.part.receipt_hint});
 assert(twoRejected.record.checks.some(entry => entry.pass === false), "the placeholder is not a passing receipt");
 const twoReceipt = "$ python3 rows.py\nAna\nBo\nCy\nDi\nEve\nFei\ncount 3 83\nCy 61";
@@ -351,7 +342,23 @@ await service.mutateAttempt(labTwo, 1, ["step"], {step: "compare"});
 await fails(() => service.mutateAttempt(labTwo, 1, ["variant"], {choice: 99}), "invalid_body");
 const variantResult = await service.mutateAttempt(labTwo, 1, ["variant"], {choice: 0});
 assert.equal(typeof variantResult.pass, "boolean");
-await fails(() => service.mutateAttempt(labTwo, 1, ["variant"], {choice: 1}), "already_sealed");
+// She may try again until she gets it right (owner, 2026-11-14). The FIRST
+// answer stays the measurement; the rest are kept as practice, and only a
+// right answer earns the explanation.
+const firstAnswer = (await service.getBeyondPrediction(labTwo, 1)).variant_result;
+let solved = variantResult.pass, variantWhy = variantResult.explain;
+for (let choice = 1; !solved && choice < 8; choice += 1) {
+  const again = await service.mutateAttempt(labTwo, 1, ["variant"], {choice}).catch(() => null);
+  if (!again) break;
+  assert.equal(again.explain === undefined, !again.pass, "the explanation comes only with a right answer");
+  solved = again.pass; variantWhy = again.explain;
+}
+assert(solved, "every option was tried and none was right");
+assert(typeof variantWhy === "string" && variantWhy.length > 20, "a right answer is explained");
+const afterRetries = await service.getBeyondPrediction(labTwo, 1);
+assert.deepEqual(afterRetries.variant_result, firstAnswer, "the first answer is never overwritten");
+assert(afterRetries.variant_tries.length > 0, "the later answers are kept");
+assert(typeof afterRetries.variant_explain === "string", "and the explanation comes back on a reload");
 await fails(() => service.getAttempt("s02-teardown-a", 1), "not_open_yet");
 if ((await service.getAttempt(labTwo, 1)).part.steps.includes("resurface")) await service.mutateAttempt(labTwo, 1, ["step"], {step: "resurface"});
 await service.mutateAttempt(labTwo, 1, ["step"], {step: "done"});
@@ -386,8 +393,6 @@ const threeGated = await service.getBeyondPrediction(labThree, 1);
 assert.equal(threeGated.part.activate_command.endsWith(".venv/bin/activate'"), true, "a lab that needs numpy prints this checkout's own activate command");
 assert.equal(three.part.activate_command, undefined, "and not before the seal");
 await service.mutateAttempt(labThree, 1, ["step"], {step: "attempt"});
-await service.mutateAttempt(labThree, 1, ["task", "0"], {will_pass: true});
-await service.mutateAttempt(labThree, 1, ["task", "0"], {did_pass: true});
 const eight = ["NameError", "TypeError", "UnboundLocalError", "AttributeError", "KeyError", "IndexError", "ZeroDivisionError", "RecursionError"];
 const threeReceipt = eight.map((name, index) => `$ python3 0${index + 1}_x.py\n${name}: measured`).join("\n")
   + "\n$ python3 09_money.py\n0.30000000000000004\n$ python3 10_overflow.py\n-2147483648";
@@ -402,8 +407,6 @@ const swapRun = await service.getAttempt(labThree, 2);
 assert.equal(swapRun.record.prediction, undefined);
 await service.mutateAttempt(labThree, 2, ["seal"], {choice: 0});
 await service.mutateAttempt(labThree, 2, ["step"], {step: "attempt"});
-await service.mutateAttempt(labThree, 2, ["task", "0"], {will_pass: true});
-await service.mutateAttempt(labThree, 2, ["task", "0"], {did_pass: true});
 const swapResult = await service.mutateAttempt(labThree, 2, ["receipt"], {raw: swappedSilent});
 assert.equal(swapResult.record.checks.find(entry => entry.id === "two-that-do-not").pass, false);
 const repeat = await service.getAttempt(id, 2);
@@ -515,7 +518,6 @@ await post("not-a-route", {}, 404);
 await post("skip-lab", {}, 404);
 await post("step", {step: "attempt"});
 assert.equal((await llm.POST(askRequest({part: id, feature: "followup", question: "what is a prompt?"}))).status, 200);
-await post("task/0", {did_pass: true});
 const rejected = await post("receipt", {raw: swapped});
 assert.equal(rejected.record.checks[0].pass, false);
 assert.equal(rejected.record.step, "attempt");
@@ -527,14 +529,21 @@ const teacherOff = process.env.OPENROUTER_API_KEY;
 delete process.env.OPENROUTER_API_KEY;
 process.env.FORTHREE_LLM_FAKE = "1";
 assert.equal((await annotateRequest()).status, 409, "no explanation before her run is accepted");
+// `diagnose` is the other half: it speaks exactly where `annotate` will not,
+// on a paste the gate has just refused (DECISIONS §4). The rejected receipt
+// above is still the record's.
+const diagnoseRequest = () => llm.POST(askRequest({part: id, attempt: 1, feature: "diagnose"}));
+const refusedNote = await (await diagnoseRequest()).json();
+assert(refusedNote.text, "a refused paste is read, not left to a verdict written months ago");
 const accepted = await post("receipt", {raw: native});
+assert.equal((await diagnoseRequest()).status, 409, "and it goes quiet once the paste is accepted");
 assert.equal(accepted.record.checks[0].pass, true);
 const explainedRun = await (await annotateRequest()).json();
 assert(explainedRun.text, "the teacher explains her run once it is accepted");
 const usageRows = async () => (await readFile(path.join(process.env.FORTHREE_STUDY_ROOT, "llm_usage.jsonl"), "utf8")).trim().split("\n").length;
-assert.equal(await usageRows(), 1, "one call, one cost row");
+assert.equal(await usageRows(), 2, "one row per call: the refused paste, then the accepted run");
 assert.equal((await (await annotateRequest()).json()).text, explainedRun.text, "re-reading shows the same note");
-assert.equal(await usageRows(), 1, "and costs nothing again");
+assert.equal(await usageRows(), 2, "and costs nothing again");
 // An attempt graded against checks the part no longer has gets no note: its
 // paste answers an earlier version of the tasks.
 const graded = path.join(process.env.FORTHREE_STUDY_ROOT, "sessions", `${id}-1.json`);
@@ -765,8 +774,6 @@ await service.mutateAttempt(labTwo, 1, ["seal"], {choice: 1});
 await service.assertAssistantAllowed({part: labTwo, feature: "followup"});
 assert.equal((await service.getAttempt(labTwo, 1)).assistant.open, true);
 await service.mutateAttempt(labTwo, 1, ["step"], {step: "attempt"});
-await service.mutateAttempt(labTwo, 1, ["task", "1"], {will_pass: true});
-await service.mutateAttempt(labTwo, 1, ["task", "1"], {did_pass: true});
 await service.mutateAttempt(labTwo, 1, ["receipt"], {raw: twoReceipt});
 await service.mutateAttempt(labTwo, 1, ["step"], {step: "compare"});
 await service.mutateAttempt(labTwo, 1, ["variant"], {choice: 0});
@@ -836,7 +843,6 @@ await fails(() => service.mutateAttempt(labTwo, 1, ["receipt"], {raw: twoReceipt
 await fails(() => service.mutateAttempt(labTwo, 1, ["label"], {label: 0}), "already_finished");
 await fails(() => service.mutateAttempt(labTwo, 1, ["variant"], {choice: 1}), "already_finished");
 await fails(() => service.mutateAttempt(labTwo, 1, ["seal"], {choice: 0}), "already_finished");
-await fails(() => service.mutateAttempt(labTwo, 1, ["task", "0"], {did_pass: false}), "already_finished");
 await fails(() => service.mutateAttempt("s01-withdraw-a", 1, ["item", "0", "seal"], {text: "late"}), "already_finished");
 await fails(() => service.mutateAttempt(labTwo, 1, ["step"], {step: "no-such-step"}), "invalid_body");
 // A record finished before `came_back` existed has ids and nothing else. It

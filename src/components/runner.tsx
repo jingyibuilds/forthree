@@ -1,8 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { askReason } from "./ask-reason";
 import Link from "next/link";
-import AskBubble, { BubbleMode } from "./ask-bubble";
 import TeacherNote from "./teacher-note";
 import ReadingList from "./reading-list";
 import Shell from "./shell";
@@ -22,6 +20,7 @@ type Part = {
   receipt_prompt?: string; receipt_hint?: string;
   compare?: {mine_label?: string; mine?: string; theirs_label?: string; theirs?: string; note: string; table?: string[][]; after?: string};
   concepts?: {term: string; anchor: string; explain: string}[];
+  bridges?: {id: string; html: string}[];
   provenance?: {level: string; courses: Course[]};
   brief?: string; questions?: string[]; looks_for?: string[]; target_text?: string; target_locked?: boolean; target_kind?: string;
   product?: string; size?: string; scored?: boolean;
@@ -41,8 +40,11 @@ type Run = {
   answers?: Record<string, unknown>;
   receipt_raw?: string; checks?: {id: string; pass: boolean; message?: string}[];
   lab_skipped_at?: string;
-  task_predictions?: {will_pass?: boolean; did_pass?: boolean}[];
+  task_predictions?: {will_pass?: boolean}[];
+  went_outside?: {text: string; at: string};
   variant_result?: {choice: number; pass: boolean};
+  variant_tries?: {choice: number; pass: boolean}[];
+  variant_explain?: string | null;
   mental_model?: string; finished_at?: string | null;
 };
 type Gated = {
@@ -66,6 +68,11 @@ type Summary = {
   board_damaged?: boolean;
   moved: {label: string; says: string; state: string}[];
   next_part: {id: string; title: string} | null;
+  session_done?: {
+    session: number; title: string;
+    goals: {part: string; goal: string}[];
+    next_session: {session: number; title: string} | null;
+  } | null;
   next_gate: number | null;
   board: {block: string; name: string; skills: {label: string; says: string; state: string}[]}[];
 };
@@ -89,8 +96,6 @@ const SAY: Record<string, string> = {
   already_predicted: "That guess is already in.",
   step_not_reached: "There is a step before this one. Use the numbers at the top.",
   receipt_not_accepted: "What you pasted has not been accepted yet. Fix it on the step before this one.",
-  task_not_marked: "Mark at least one task yes or not yet first.",
-  task_not_predicted: "Say yes or no to “will yours pass?” first.",
   answers_required: "Hand in what you named first.",
   invalid_body: "That did not save. Reload the page and try again — nothing was lost.",
   ai_not_allowed: "Ask is off for this part.",
@@ -116,7 +121,6 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
   const [viewing, setViewing] = useState<string | null>(null);
   const [gated, setGated] = useState<Gated>({});
   const [summary, setSummary] = useState<Summary | null>(null);
-  const [assistant, setAssistant] = useState<{open: boolean; reason: string; session?: number}>({open: false, reason: "not_sealed"});
   // The session Today is on. A part opened from another session goes back to
   // that session's own card, not to Today.
   const [todaySession, setTodaySession] = useState<number>();
@@ -126,7 +130,6 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
   const [resurfaced, setResurfaced] = useState<Resurfaced[]>([]);
   const [item, setItem] = useState<{index: number; total: number; item_id: string; prompt: string; answered: {answer: string; pass: boolean} | null} | null>(null);
   const [attempt, setAttempt] = useState(1);
-  const [attemptsTotal, setAttemptsTotal] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [choice, setChoice] = useState<number | null>(null);
@@ -137,6 +140,8 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
   const [fields, setFields] = useState<Record<string, string>>({});
   const [replies, setReplies] = useState<Record<string, string>>({});
   const [variantChoice, setVariantChoice] = useState<number | null>(null);
+  const [outside, setOutside] = useState("");
+  const [outsideSaved, setOutsideSaved] = useState(false);
   const [again, setAgain] = useState<Record<string, string>>({});
 
   const path = useCallback((n: number) => `/api/part/${partId}/attempt/${n}`, [partId]);
@@ -177,7 +182,6 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
     setAgain({});
     setGated(extras);
     setSummary(data.summary ?? null);
-    setAssistant(data.assistant ?? {open: false, reason: "not_sealed"});
     // Kept from the first load: finishing the last part of Today's session
     // moves Today on, and that must not turn this screen's way back into
     // "Session N" on the part she was sent here to do.
@@ -185,7 +189,7 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
     setTodayNow(data.today_session);
     setResurfaced(data.resurface ?? []);
     setAttempt(n);
-    setAttemptsTotal(data.attempts_total ?? n);
+    setOutside(data.record.went_outside?.text ?? "");
     setChoice(data.record.prediction?.choice ?? null);
     let draft: Record<string, string> = {};
     try { draft = JSON.parse(sessionStorage.getItem(draftKey(n)) || "{}"); } catch { /* storage off */ }
@@ -293,6 +297,11 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
 
   const steps = part.steps;
   const index = Math.max(0, steps.indexOf(run.step));
+  // The first answer is the measurement; after it she may try again until she
+  // gets it right, and the explanation arrives with the right one.
+  const variantTries = run.variant_tries ?? [];
+  const variantLast = variantTries.at(-1) ?? run.variant_result ?? null;
+  const variantSolved = run.variant_result?.pass === true || variantTries.some(one => one.pass);
   const locked = !!run.prediction?.sealed_at;
   const passed = !!run.checks?.length && run.checks.every(check => check.pass);
   // The web trial's escape (PUBLISH.md §6): the lab was moved past unrun. It
@@ -302,14 +311,6 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
   // An interview's answers are in once all three are long enough to be one.
   const saved = ["q1", "q2", "q3"].every(key => String(run.answers?.[key] ?? "").trim().length >= 20);
   const labels = part.step_labels;
-
-  // §8: disabled with its reason while a guess is open; not rendered at all
-  // during a no-help check, at `From before`, or in an interview. The state
-  // and its reason come from the server's one rule (`assistantRule`), and the
-  // sentence from `ask-reason.ts`.
-  const bubble: BubbleMode =
-    part.ai_allowed === false || (run.step === "resurface" && !frozen) || part.kind === "interview" ? "hidden"
-      : assistant.open ? "live" : "disabled";
 
   // On a finished attempt a step change is this screen's own; otherwise it is
   // a transition the server records.
@@ -364,15 +365,6 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
       blockName={blockName}
       session={part.session}
       busy={busy}
-      bubble={
-        <AskBubble
-          mode={bubble}
-          concepts={part.concepts ?? []}
-          part={part.id}
-          attempt={attempt}
-          reason={askReason(assistant)}
-        />
-      }
     >
       {error && (
         <p className="inline miss" role="alert">
@@ -415,14 +407,6 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
             ) : (
               <button className="bk" disabled={busy} onClick={() => go(steps[index - 1])}>
                 <Icon name="back" /> Step {index}
-              </button>
-            )}
-            {attempt > 1 && (
-              <button className="text-button" disabled={busy} onClick={async () => {
-                setBusy(true);
-                try { await load(attempt - 1); } catch (problem) { setError(problem instanceof Error ? problem.message : "Could not open that try."); } finally { setBusy(false); }
-              }}>
-                Back to try {attempt - 1}
               </button>
             )}
             {locked && <span><Icon name="lock" /> Answer locked</span>}
@@ -567,12 +551,16 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
               ))}
             </details>
           )}
+          {/* What the session teaches itself, before she writes anything: the
+              piece the readings skip and the tasks need (SOURCE_MAP §8). */}
+          {(part.bridges ?? []).map(bridge => (
+            <section className="bridge" key={bridge.id}>
+              <Html text={bridge.html} />
+            </section>
+          ))}
           <div className="lad">
             {(part.tasks ?? []).map((task, position) => (
-              <div
-                className={task.guess && run.task_predictions?.[position]?.will_pass === undefined ? "rung hi" : "rung"}
-                key={task.name}
-              >
+              <div className="rung" key={task.name}>
                 <span className="num">{position + 1}</span>
                 <div className="task-copy">
                   <b>{task.name}</b>
@@ -584,32 +572,7 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
                       ))}
                     </p>
                   )}
-                  {task.guess && run.task_predictions?.[position]?.will_pass === undefined ? (
-                    <div className="pass">
-                      Guess first: will this one work when you run it?{" "}
-                      <button disabled={busy || frozen || skipped} onClick={() => send(`task/${position}`, {will_pass: true})}>yes</button>{" "}
-                      <button disabled={busy || frozen || skipped} onClick={() => send(`task/${position}`, {will_pass: false})}>no</button>
-                    </div>
-                  ) : (
-                    <p className="pass"><b>Passes when</b> <Html text={task.passes_when} /></p>
-                  )}
-                  {/* The outcome is asked only once the guess for that task
-                      is in, so it can never be answered before the guess. */}
-                  {(!task.guess || run.task_predictions?.[position]?.will_pass !== undefined) && (
-                    <div className="pass">
-                      Did it work?{" "}
-                      <button
-                        disabled={busy || passed || skipped}
-                        aria-pressed={run.task_predictions?.[position]?.did_pass === true}
-                        onClick={() => send(`task/${position}`, {did_pass: true})}
-                      >yes</button>{" "}
-                      <button
-                        disabled={busy || passed || skipped}
-                        aria-pressed={run.task_predictions?.[position]?.did_pass === false}
-                        onClick={() => send(`task/${position}`, {did_pass: false})}
-                      >not yet</button>
-                    </div>
-                  )}
+                  <p className="pass"><b>Passes when</b> <Html text={task.passes_when} /></p>
                 </div>
               </div>
             ))}
@@ -673,17 +636,23 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
               <Icon name={check.pass ? "check" : "close"} /> <HtmlFromRecord text={check.message} />
             </p>
           ))}
+          {/* The gate has just refused her paste, and all it knows is that a
+              string was absent. The teacher says what the paste *is* — the
+              thing it cannot know and the thing she needs (DECISIONS §4). */}
+          {!passed && !skipped && run.checks?.some(check => !check.pass) && part.ai_allowed !== false && (
+            <TeacherNote part={part.id} attempt={attempt} feature="diagnose" />
+          )}
           <div className="row">
             {passed || skipped ? next(steps[index + 1], skipped ? "Read the explanation" : "See the explanation") : (
               <button
                 className="go"
-                disabled={busy || frozen || !paste.trim() || !run.task_predictions?.some(task => task.did_pass !== undefined)}
+                disabled={busy || frozen || !paste.trim()}
                 onClick={() => send("receipt", {raw: paste})}
               >
                 Check it
               </button>
             )}
-            {!passed && !skipped && <span className="hint">Paste what came back. Mark at least one task above.</span>}
+            {!passed && !skipped && <span className="hint">Paste what came back.</span>}
             {/* No terminal and no course Python on a web page, so the trial
                 lets a visitor past the lab and keeps that it was not run. */}
             {WEB && !passed && !skipped && (
@@ -982,6 +951,42 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
             <Html text={part.compare.note} />
             {part.compare.after && <p><Html text={part.compare.after} /></p>}
           </div>
+          {/* DESIGN §0: the one thing the course cannot observe for itself.
+              It asks what she did, never whether she understood, so it needs
+              none of the subject to answer. */}
+          <div className="panel outside">
+            <header><b>Did you have to go outside this page?</b></header>
+            <div className="panel-body">
+              <p className="sub">
+                Anywhere you stopped and went to find the answer somewhere else — another AI, a search, a
+                friend. One line is enough, and &ldquo;no&rdquo; is an answer. This is the one thing the
+                course cannot see, and it goes to whoever writes the next session.
+              </p>
+              {/* A finished part is a record, not a form (L-REC-03). */}
+              {frozen ? (
+                <blockquote><p>{run.went_outside?.text ?? "Nothing — you did not answer this one."}</p></blockquote>
+              ) : (
+                <>
+                  <textarea
+                    id="outside"
+                    value={outside}
+                    onChange={event => { setOutside(event.target.value); setOutsideSaved(false); }}
+                    placeholder="I had to look up how to get one field out of a row."
+                  />
+                  <div className="row">
+                    <button
+                      className="bk"
+                      disabled={busy || outsideSaved}
+                      onClick={async () => { if (await send("outside", {text: outside})) setOutsideSaved(true); }}
+                    >
+                      {outsideSaved ? "Saved" : "Save"}
+                    </button>
+                    {run.went_outside && !outsideSaved && <span className="hint">Saved earlier; saving again replaces it.</span>}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
           {gated.variant && (
             <div className="panel">
               <header><b>One more, in a different setting</b></header>
@@ -993,25 +998,26 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
                       <input
                         type="radio"
                         name="variant"
-                        disabled={busy || frozen || !!run.variant_result}
-                        checked={run.variant_result ? run.variant_result.choice === position : variantChoice === position}
+                        disabled={busy || frozen || variantSolved}
+                        checked={variantSolved ? variantLast?.choice === position : variantChoice === position}
                         onChange={() => setVariantChoice(position)}
                       />
                       <span><Html text={option} /></span>
                     </label>
                   ))}
                 </div>
-                {run.variant_result ? (
-                  <p className={run.variant_result.pass ? "inline good" : "inline miss"}>
-                    <Icon name={run.variant_result.pass ? "check" : "close"} />{" "}
-                    {run.variant_result.pass
-                      ? "Right, in a setting you had not seen."
-                      : "Not that one. It is the same question as above, moved."}
-                  </p>
+                {variantSolved ? (
+                  <>
+                    <p className="inline good"><Icon name="check" /> Right.</p>
+                    {run.variant_explain && <p className="vexplain"><Html text={run.variant_explain} /></p>}
+                  </>
                 ) : (
-                  <button className="bk" disabled={busy || frozen || variantChoice === null} onClick={() => send("variant", {choice: variantChoice})}>
-                    Answer
-                  </button>
+                  <>
+                    {variantLast && <p className="inline miss"><Icon name="close" /> Not that one. Pick another.</p>}
+                    <button className="bk" disabled={busy || frozen || variantChoice === null} onClick={() => send("variant", {choice: variantChoice})}>
+                      Answer
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1069,10 +1075,15 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
       {run.step === "resurface" && (
         <>
           <h2>From before</h2>
+          {/* She asked what this step is for: jumping to another point before
+              the first one is finished, with no visible order to the
+              revisiting (owner, 2026-11-14; her words are in DECISIONS). The
+              rule it runs on is now on the step itself. */}
           {resurfaced.length > 0 && (
             <p className="sub">
-              {["", "One thing", "Two things", "Three things"][resurfaced.length] ?? "A few things"} you have already
-              met.
+              {["", "One thing", "Two things", "Three things"][resurfaced.length] ?? "A few things"} from an earlier
+              session, back on purpose: what you answer once and never again is what you lose. Nothing new is taught
+              here, and it is the last step of this part.
             </p>
           )}
           {resurfaced.length === 0 && <p className="inline">Nothing came back this time.</p>}
@@ -1097,6 +1108,9 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
                   </b>
                 </header>
                 <div className="panel-body">
+                  {/^s(\d{2})-/.test(entry.part ?? "") && (
+                    <p className="from">From session {Number(/^s(\d{2})-/.exec(entry.part!)![1])}.</p>
+                  )}
                   <div className="ask"><Html text={entry.prompt} /></div>
                   {entry.note && entry.note !== RIGHT_REASON && (
                     <p className="undercode">What you said last time: {entry.note}</p>
@@ -1172,7 +1186,28 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
 
       {atDone && (
         <>
-          <h1>This part is done.</h1>
+          <h1>{summary?.session_done ? `Session ${summary.session_done.session} is done.` : "This part is done."}</h1>
+          {/* A session that ends with "this part is done" never ends: she
+              finished four parts and nothing closed (owner, 2026-11-14). */}
+          {summary?.session_done && (
+            <div className="panel wrap">
+              <header><b>{summary.session_done.title}</b></header>
+              <div className="panel-body">
+                <p className="sub">What you did, part by part.</p>
+                {summary.session_done.goals.map(row => (
+                  <div className="refrow" key={row.part}>
+                    <span>{row.part}</span>
+                    <p>{row.goal}</p>
+                  </div>
+                ))}
+                <p className="from">
+                  {summary.session_done.next_session
+                    ? `Next is session ${summary.session_done.next_session.session}: ${summary.session_done.next_session.title}. It opens from here.`
+                    : "The next session is not written yet."}
+                </p>
+              </div>
+            </div>
+          )}
           {summary && summary.moved.length > 0 ? (
             summary.moved.map(skill => (
               <p className="inline good" key={skill.label}>
@@ -1251,32 +1286,11 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
               Back to the last step
             </button>
             {summary?.next_part && <Link className="bk" href={home.href}>{home.label}</Link>}
-            {attempt > 1 && (
-              <button
-                className="text-button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try { await load(attempt - 1); } catch (problem) { setError(problem instanceof Error ? problem.message : "Could not open that try."); } finally { setBusy(false); }
-                }}
-              >
-                Back to try {attempt - 1}
-              </button>
-            )}
-            {/* From an earlier try this would reopen the later one, not start
-                a new one, so it only offers from the latest. */}
-            {attempt < attemptsTotal ? (
-              <button
-                className="text-button"
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true);
-                  try { await load(attemptsTotal); } catch (problem) { setError(problem instanceof Error ? problem.message : "Could not open that try."); } finally { setBusy(false); }
-                }}
-              >
-                Forward to try {attemptsTotal}
-              </button>
-            ) : exhausted ? (
+            {/* An old try is kept in study/, never navigated to: a link to
+                "try 2" is this product's bookkeeping, and she cannot tell from
+                here what it would show her (owner, 2026-11-15). Only the way
+                forward is offered. */}
+            {exhausted ? (
               <span className="hint">There are no unseen questions left to run this check again.</span>
             ) : (
             <button
@@ -1286,8 +1300,7 @@ export default function Runner({partId, blockName}: {partId: string; blockName: 
                 // A new attempt starts empty and Today then offers it again,
                 // so say what it costs before it happens.
                 if (!window.confirm(
-                  `Start this part again from step 1?\n\nThis try stays saved — "Back to try ${attempt}" sits at the `
-                  + `top of every step of the new one. ${
+                  `Start this part again from step 1?\n\nThis try stays saved in your own record. ${
                     todayNow !== undefined && part.session !== todayNow
                       ? `Session ${part.session}’s card`
                       : WEB ? "The session’s card" : "Today"

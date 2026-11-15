@@ -3,6 +3,27 @@
 Newest first. Each entry is one release of the course, cut from a tagged
 version of the private line where it is written.
 
+## v2.3 — 2026-11-15 — the skill tree, findable
+
+The research this course is built on now has an address that says what it is:
+**[cs-ai-skill-tree.html](https://jingyibuilds.github.io/forthree/cs-ai-skill-tree.html)**,
+at the root of this repository and linked at the top of the README. Ten
+blocks of computer science and engineering practice, built from 5,088 job
+postings at 218 companies, the required courses of 16 degree programmes in 10
+countries, course syllabi and two practitioner surveys. Pick the background
+you have and the map marks what you already overlap with and what you do not.
+Every block names its own sources.
+
+The page itself is unchanged apart from two things: the audit trail is gone,
+and the sentences that addressed one reader now address a data background.
+
+**Changed: the sessions kept moving.** A bridge for session 2 (the connective
+piece the readings skip and the tasks need), a grading pass that says what it
+read, and the Ask bubble is gone: it returned fixed text, and a button that
+cannot help is worse than no button.
+
+## v2.1 — 2026-11-13 — the README names the trial's address
+
 ## v2 — 2026-11-13 — sessions 1–3, and a trial you can open in a browser
 
 **New: the web trial.** The same course, the same deterministic checks, with
